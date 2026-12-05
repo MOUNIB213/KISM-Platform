@@ -1,0 +1,30 @@
+# 3AM3 — ملفات لا تُرفع إلى GitHub أبداً
+# DATABASE_GUIDE.md يحتوي تفاصيل إعدادات المشروع (قواعد البيانات،
+# خطوات Firebase، بصمة مفتاح التوقيع) ويجب أن يبقى محلياً فقط.
+DATABASE_GUIDE.md
+
+# Backend secrets and Python artifacts
+backend/.env
+backend/.venv/
+backend/**/__pycache__/
+backend/**/*.py[cod]
+
+# Environment secrets and local database files
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+*service-account*.json
+firebase-service-account*.json
+
+# Android signing material
+kism_app/android/key.properties
+kism_app/android/app/*.keystore
+kism_app/android/app/*.jks
+
+# Python build artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/

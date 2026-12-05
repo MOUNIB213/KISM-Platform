@@ -1,0 +1,89 @@
+name: Build 3AM3 Android APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Regenerate launcher icons from app logo
+        working-directory: kism_app
+        run: |
+          pip install --quiet pillow
+          python3 -c 'from PIL import Image; icon=Image.open("assets/icon/app_icon.png").convert("RGBA"); [icon.resize((sz,sz),Image.LANCZOS).save(f"android/app/src/main/res/mipmap-{dp}/ic_launcher.png") for dp,sz in [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)] if __import__("os").path.isdir(f"android/app/src/main/res/mipmap-{dp}")]'
+      - name: Restore release keystore from required secrets
+        # Secrets (set in repo Settings > Secrets and variables > Actions):
+        #   KEYSTORE_BASE64  — base64 of android/app/release.keystore
+        #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+        # All four secrets are mandatory for a production release build.
+        working-directory: kism_app
+        run: |
+          test -n "${{ secrets.KEYSTORE_BASE64 }}" || (echo "Missing KEYSTORE_BASE64" && exit 1)
+          test -n "${{ secrets.KEYSTORE_PASSWORD }}" || (echo "Missing KEYSTORE_PASSWORD" && exit 1)
+          test -n "${{ secrets.KEY_PASSWORD }}" || (echo "Missing KEY_PASSWORD" && exit 1)
+          test -n "${{ secrets.KEY_ALIAS }}" || (echo "Missing KEY_ALIAS" && exit 1)
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/app/release.keystore
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=release.keystore\n' \
+            "${{ secrets.KEYSTORE_PASSWORD }}" \
+            "${{ secrets.KEY_PASSWORD }}" \
+            "${{ secrets.KEY_ALIAS }}" > android/key.properties
+      - name: Get packages, format, analyze and test (placeholder Firebase config)
+        # Tests intentionally run before real Firebase values are injected:
+        # unit tests verify the unconfigured/stub mode without network access.
+        working-directory: kism_app
+        run: |
+          flutter pub get
+          dart format lib test
+          flutter analyze lib test
+          flutter test
+      - name: Write Firebase config from required secrets
+        # Real values are written only in the CI workspace and never committed.
+        working-directory: kism_app
+        run: |
+          test -n "${{ secrets.FIREBASE_API_KEY }}" || (echo "Missing FIREBASE_API_KEY" && exit 1)
+          test -n "${{ secrets.FIREBASE_AUTH_DOMAIN }}" || (echo "Missing FIREBASE_AUTH_DOMAIN" && exit 1)
+          test -n "${{ secrets.FIREBASE_PROJECT_ID }}" || (echo "Missing FIREBASE_PROJECT_ID" && exit 1)
+          test -n "${{ secrets.FIREBASE_STORAGE_BUCKET }}" || (echo "Missing FIREBASE_STORAGE_BUCKET" && exit 1)
+          test -n "${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}" || (echo "Missing FIREBASE_MESSAGING_SENDER_ID" && exit 1)
+          test -n "${{ secrets.FIREBASE_APP_ID }}" || (echo "Missing FIREBASE_APP_ID" && exit 1)
+          test -n "${{ secrets.KISM_BOT_API_URL }}" || (echo "Missing KISM_BOT_API_URL" && exit 1)
+          test -n "${{ secrets.KISM_CENTRAL_API_URL }}" || (echo "Missing KISM_CENTRAL_API_URL" && exit 1)
+          {
+            echo '// 3AM3 — Firebase configuration (written by CI from secrets).'
+            echo '// Never commit real keys; this file is generated at build time.'
+            echo 'class FirebaseOptionsConfig {'
+            echo '  FirebaseOptionsConfig._();'
+            echo ''
+            echo "  static const apiKey = '${{ secrets.FIREBASE_API_KEY }}';"
+            echo "  static const authDomain = '${{ secrets.FIREBASE_AUTH_DOMAIN }}';"
+            echo "  static const projectId = '${{ secrets.FIREBASE_PROJECT_ID }}';"
+            echo "  static const storageBucket = '${{ secrets.FIREBASE_STORAGE_BUCKET }}';"
+            echo "  static const messagingSenderId = '${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}';"
+            echo "  static const appId = '${{ secrets.FIREBASE_APP_ID }}';"
+            echo ''
+            echo "  static bool get isConfigured => !apiKey.startsWith('PASTE_YOUR');"
+            echo '}'
+          } > lib/config/firebase_options.dart
+          echo "Firebase config written from secrets."
+      - name: Build Release APK
+        working-directory: kism_app
+        run: |
+          flutter build apk --release \
+            --dart-define=KISM_BOT_API_URL="${{ secrets.KISM_BOT_API_URL }}" \
+            --dart-define=KISM_CENTRAL_API_URL="${{ secrets.KISM_CENTRAL_API_URL }}"
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3am3-app-release-apk
+          path: kism_app/build/app/outputs/flutter-apk/app-release.apk
